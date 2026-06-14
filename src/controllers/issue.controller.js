@@ -210,7 +210,7 @@ export const getInbox = async (req, res) => {
 
         const user = userRes.rows[0];
 
-        // 2. BASE QUERY
+        // 2. MAIN QUERY
         const baseQuery = `
             SELECT
                 ir.id AS issue_id,
@@ -219,19 +219,23 @@ export const getInbox = async (req, res) => {
                 ir.workflow_id,
 
                 w.name AS workflow_name,
-                ws_current.step_name AS current_step_name,
 
-                json_agg(
-                    jsonb_build_object(
+                ws_current.id AS current_step_id,
+                ws_current.step_name AS current_step_name,
+                ws_current.allowed_roles AS current_allowed_roles,
+                ws_current.next_id AS current_next_id,
+
+                jsonb_agg(
+                    DISTINCT jsonb_build_object(
                         'id', sw.id,
                         'step', sw.step_name,
+                        'allowedRoles', sw.allowed_roles,
                         'nextId', sw.next_id
                     )
-                    ORDER BY sw.id
                 ) AS workflow,
 
-                json_agg(
-                    jsonb_build_object(
+                jsonb_agg(
+                    DISTINCT jsonb_build_object(
                         'book_id', b.id,
                         'title', b.title,
                         'author', b.author
@@ -261,7 +265,7 @@ export const getInbox = async (req, res) => {
 
         let result;
 
-        // 3. STUDENT VIEW (own issues only)
+        // 3. STUDENT
         if (user.role === "Student") {
             result = await neonQuery(
                 baseQuery +
@@ -270,14 +274,17 @@ export const getInbox = async (req, res) => {
                 GROUP BY
                     ir.id,
                     w.name,
-                    ws_current.step_name
+                    ws_current.id,
+                    ws_current.step_name,
+                    ws_current.allowed_roles,
+                    ws_current.next_id
                 ORDER BY ir.id DESC
                 `,
                 [user.id]
             );
         }
 
-        // 4. TEACHER VIEW (class + section filtering)
+        // 4. TEACHER (class + section + role match)
         else if (user.role === "Teacher") {
             result = await neonQuery(
                 baseQuery +
@@ -291,7 +298,10 @@ export const getInbox = async (req, res) => {
                 GROUP BY
                     ir.id,
                     w.name,
-                    ws_current.step_name
+                    ws_current.id,
+                    ws_current.step_name,
+                    ws_current.allowed_roles,
+                    ws_current.next_id
                 ORDER BY ir.id DESC
                 `,
                 [
@@ -314,13 +324,15 @@ export const getInbox = async (req, res) => {
                 GROUP BY
                     ir.id,
                     w.name,
-                    ws_current.step_name
+                    ws_current.id,
+                    ws_current.step_name,
+                    ws_current.allowed_roles,
+                    ws_current.next_id
                 ORDER BY ir.id DESC
                 `,
                 [user.role]
             );
         }
-        console.log("user", user);
 
         return res.json(result.rows);
 
@@ -329,6 +341,104 @@ export const getInbox = async (req, res) => {
 
         return res.status(500).json({
             message: "Failed to load inbox",
+        });
+    }
+};
+export const advanceIssueStep = async (req, res) => {
+    try {
+        const { issueId, stepId, email } = req.body;
+
+        if (!issueId || !stepId || !email) {
+            return res.status(400).json({
+                message: "Missing fields",
+            });
+        }
+
+        // 1. Get user
+        const userRes = await neonQuery(
+            `SELECT * FROM users WHERE email = $1`,
+            [email]
+        );
+
+        if (!userRes.rows.length) {
+            return res.status(404).json({
+                message: "User not found",
+            });
+        }
+
+        const user = userRes.rows[0];
+
+        // 2. Get current step
+        const stepRes = await neonQuery(
+            `SELECT * FROM workflow_steps WHERE id = $1`,
+            [stepId]
+        );
+
+        if (!stepRes.rows.length) {
+            return res.status(404).json({
+                message: "Step not found",
+            });
+        }
+
+        const step = stepRes.rows[0];
+
+        // 3. CHECK ROLE PERMISSION
+        if (!step.allowed_roles.includes(user.role)) {
+            return res.status(403).json({
+                message: "Not allowed to execute this step",
+            });
+        }
+
+        // 4. Get issue
+        const issueRes = await neonQuery(
+            `SELECT * FROM issue_requests WHERE id = $1`,
+            [issueId]
+        );
+
+        if (!issueRes.rows.length) {
+            return res.status(404).json({
+                message: "Issue not found",
+            });
+        }
+
+        const issue = issueRes.rows[0];
+
+        // 5. Validate current step
+        if (issue.current_step_id !== stepId) {
+            return res.status(400).json({
+                message: "Invalid current step",
+            });
+        }
+
+        // 6. Move to next step
+        const nextStepId = step.next_id;
+
+        let status = "PENDING";
+
+        if (!nextStepId) {
+            status = "COMPLETED";
+        }
+
+        await neonQuery(
+            `
+            UPDATE issue_requests
+            SET current_step_id = $1,
+                status = $2
+            WHERE id = $3
+            `,
+            [nextStepId, status, issueId]
+        );
+
+        return res.json({
+            message: "Workflow advanced",
+            nextStepId,
+            status,
+        });
+    } catch (error) {
+        console.log(error);
+
+        return res.status(500).json({
+            message: "Server error",
         });
     }
 };

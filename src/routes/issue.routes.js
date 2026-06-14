@@ -1,7 +1,7 @@
 import express from "express";
 
 import {
-    createIssue, getInbox
+    createIssue, getInbox,advanceIssueStep
 } from "../controllers/issue.controller.js";
 
 const router =
@@ -12,5 +12,7 @@ router.post(
     "/",
     createIssue
 );
+router.post("/advance", advanceIssueStep);
+
 
 export default router;
