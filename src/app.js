@@ -4,13 +4,20 @@ import cors from "cors";
 import { connectNeonDB } from "./db/neonPostgresDB.js";
 
 // import authRoutes from "./routes/auth.routes.js";
-import reportRoutes from "./routes/report.routes.js";
+// import reportRoutes from "./routes/report.routes.js";
 // import mailRoutes from "./routes/mail.routes.js";
 // import webhookRoutes from "./routes/webhook.routes.js";
 // import paymentRoutes from "./routes/payment.routes.js";
 // import productRoutes from "./routes/product.routes.js";
 // import addressRoutes from "./routes/address.routes.js";
 // import orderRoutes from "./routes/order.routes.js";
+import bookRoutes
+  from "./routes/book.routes.js";
+import workflowRoutes
+  from "./routes/workflow.routes.js";
+  import issueRoutes
+from "./routes/issue.routes.js";
+
 import fs from "fs";
 import path from "path";
 import cookieParser from "cookie-parser";
@@ -98,8 +105,19 @@ app.use(
 
 
 // Routes
+app.use("/api/books", bookRoutes);
+app.use(
+  "/api/workflows",
+  workflowRoutes
+);
+
+app.use(
+"/api/issues",
+issueRoutes
+);
 // app.use("/api/auth", authRoutes);
-app.use("/api/reports", reportRoutes);
+// app.use("/api/reports", reportRoutes);
+// app.use("/api/reports", reportRoutes);
 // app.use("/api/mail", mailRoutes);
 // app.use("/webhooks", webhookRoutes);
 // app.use("/api/payment", paymentRoutes);
