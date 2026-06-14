@@ -1,12 +1,13 @@
 import express from "express";
 
 import {
-    createIssue,
+    createIssue, getInbox
 } from "../controllers/issue.controller.js";
 
 const router =
     express.Router();
 
+router.get("/inbox", getInbox);
 router.post(
     "/",
     createIssue
